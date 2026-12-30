@@ -453,7 +453,7 @@ pub(super) fn summarize_locked<'a>(
             messages.vec_mut().split_off(start)
         } else if matches!(mode, CompactionMode::Automatic) {
             auto_compact_retain_start(&messages)
-                .map(|start| messages[start..].to_vec())
+                .map(|start| messages.vec_mut().split_off(start))
                 .unwrap_or_default()
         } else {
             Vec::new()
@@ -544,12 +544,23 @@ pub(super) fn summarize_locked<'a>(
                 if !retained.is_empty() {
                     content.push(ContentBlock::text(COMPACT_KEPT));
                 }
+                let texts = match unfinished_server_turn_start(&retained) {
+                    Some(_) => Vec::new(),
+                    None => content.split_off(1),
+                };
                 let mut kept = vec![HistoryMessage::from(Message {
                     role: Role::User,
                     content,
                     output_config: None,
                 })];
                 kept.append(&mut retained);
+                if !texts.is_empty() {
+                    kept.push(HistoryMessage::from(Message {
+                        role: Role::User,
+                        content: texts,
+                        output_config: None,
+                    }));
+                }
                 (response, kept, String::new(), summary)
             }
             None => {
