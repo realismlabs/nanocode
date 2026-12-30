@@ -537,19 +537,25 @@ pub(super) fn summarize_locked<'a>(
                     ContentBlock::Compaction { content, .. } => content.clone(),
                     _ => String::new(),
                 };
-                let mut content = vec![block];
+                let mut resume = Vec::new();
                 if !matches!(mode, CompactionMode::Manual(_)) {
-                    content.push(ContentBlock::text(COMPACT_RESUME));
+                    resume.push(ContentBlock::text(COMPACT_RESUME));
                 }
                 if !retained.is_empty() {
-                    content.push(ContentBlock::text(COMPACT_KEPT));
+                    resume.push(ContentBlock::text(COMPACT_KEPT));
                 }
-                let mut kept = vec![HistoryMessage::from(Message {
-                    role: Role::User,
-                    content,
-                    output_config: None,
-                })];
+                let user = |content| {
+                    HistoryMessage::from(Message {
+                        role: Role::User,
+                        content,
+                        output_config: None,
+                    })
+                };
+                let mut kept = vec![user(vec![block])];
                 kept.append(&mut retained);
+                if !resume.is_empty() {
+                    kept.push(user(resume));
+                }
                 (response, kept, String::new(), summary)
             }
             None => {
