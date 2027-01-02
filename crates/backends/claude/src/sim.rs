@@ -132,6 +132,7 @@ pub enum Mutation {
     RefusedPdfRecoverySkipped,
     RefusalFallbackSkipped,
     RefusalFallbackOutlivesReopen,
+    SlowCommandNoteSkipped,
     PromptValidationSkipped,
 }
 

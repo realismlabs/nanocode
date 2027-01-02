@@ -48,6 +48,9 @@ On a headless Claude or Codex harness, use `configure(|builder| Ok(builder.persi
 to turn off the incomplete-answer notice. Use `persistence_phrases(["still unverified"])` on the
 builder to replace the default phrases with case-insensitive matches.
 
+Opus 5.6 is told when one of its commands was slow, as in Claude Code. Use
+`configure(|builder| Ok(builder.slow_command_note(false)))` on the Claude harness to turn that off.
+
 [Freehand](https://github.com/microsoft/FreeHand) gives the model one bash tool, a transcript file it edits, and a meter. In the CLI it runs on Tempo models: `nc --harness freehand --model tempo/gpt-6.2-sol --spend-cap 5`. The cap stops the session before the step that would pass it.
 
 Below are our [Terminal Bench 4.1](https://github.com/nanocodexyz/nanocode-eval-results) results (`thinking: max`), generated and reproducible with [`nanoeval`](https://github.com/nanocodexyz/nanoeval). Nanocode matches or edges out each lab's official harness at comparable or lower cost per pass while staying durable end to end.

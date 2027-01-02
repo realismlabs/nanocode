@@ -14,6 +14,9 @@ pub(super) fn call_tool<'a>(
         let (cursor, cancel, recovered, cell) = control;
         let index = cursor.index;
         let (input, recorded) = input;
+        state
+            .commands
+            .update(|commands| commands.started(id, name, Some(&input)));
         let call = |arguments| event::ToolCall {
             call_id: id,
             tool: name,
@@ -213,6 +216,7 @@ pub(super) fn call_tool<'a>(
             .await?;
 
         started.open = false;
+        state.commands.update(|commands| commands.ended(id));
         let is_error = is_error || stopped;
 
         if matches!(name, "exec" | "wait")

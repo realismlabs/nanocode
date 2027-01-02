@@ -43,6 +43,7 @@ mod request;
 mod rounds;
 mod shared;
 mod side;
+mod slow_command;
 mod telemetry;
 mod title;
 mod turn;
@@ -1124,6 +1125,7 @@ pub struct ClaudeBuilder {
     low_effort_rounds: bool,
     persist_finish: bool,
     persistence_nudge: nanocode_tool_host::deadline::PersistenceNudge,
+    slow_command_note: bool,
     codesign: bool,
     skip_finish_check: bool,
     finish_ambiguity: bool,
@@ -1245,6 +1247,7 @@ impl ClaudeBuilder {
             low_effort_rounds: false,
             persist_finish: false,
             persistence_nudge: nanocode_tool_host::deadline::PersistenceNudge::default(),
+            slow_command_note: true,
             codesign: true,
             skip_finish_check: false,
             finish_ambiguity: false,
@@ -1832,6 +1835,11 @@ impl ClaudeBuilder {
         phrases: impl IntoIterator<Item = impl AsRef<str>>,
     ) -> Self {
         self.persistence_nudge.set_phrases(phrases);
+        self
+    }
+
+    pub const fn slow_command_note(mut self, note: bool) -> Self {
+        self.slow_command_note = note;
         self
     }
 
@@ -4267,6 +4275,7 @@ struct State {
     low_effort_rounds: bool,
     persist_finish: bool,
     persistence_nudge: nanocode_tool_host::deadline::PersistenceNudge,
+    slow_command_note: bool,
     codesign: bool,
     finish_ambiguity: bool,
     finish_tool_truth: bool,
@@ -4410,6 +4419,7 @@ struct State {
     steering: std::sync::OnceLock<Owner<HashMap<BackendTurnKey, TurnSteering>>>,
 
     live_nested_starts: Atom<LiveNestedStarts>,
+    commands: Atom<slow_command::Commands>,
 
     code_call_summaries: Atom<HashMap<String, Vec<Value>>>,
 }
@@ -4478,6 +4488,9 @@ impl LiveNestedCalls<'_> {
                 {
                     return;
                 }
+                self.state
+                    .commands
+                    .update(|commands| commands.started(&call_id, &name, Some(&input)));
                 let parent = Value::String(self.parent(&call_id));
                 self.state.emit(
                     self.events,
@@ -4526,6 +4539,9 @@ impl LiveNestedCalls<'_> {
 
     fn settle_unknown(&mut self) {
         for (call_id, tool, began) in std::mem::take(&mut self.open) {
+            self.state
+                .commands
+                .update(|commands| commands.ended(&call_id));
             let parent = self.parent(&call_id);
             self.state.emit(
                 self.events,
@@ -6367,6 +6383,12 @@ impl State {
         let started = self
             .live_nested_starts
             .update(|starts| starts.remove(call_id));
+        self.commands.update(|commands| {
+            if !started {
+                commands.started(call_id, tool, call.get("input"));
+            }
+            commands.ended(call_id);
+        });
         if !started {
             self.emit(
                 events,

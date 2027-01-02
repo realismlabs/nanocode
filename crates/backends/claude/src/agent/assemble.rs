@@ -736,6 +736,7 @@ pub(super) fn build_inner(mut builder: ClaudeBuilder) -> Result<(Arc<State>, Age
         low_effort_rounds: builder.low_effort_rounds,
         persist_finish: builder.persist_finish,
         persistence_nudge: builder.persistence_nudge,
+        slow_command_note: builder.slow_command_note,
         codesign: builder.codesign,
         finish_ambiguity: builder.finish_ambiguity,
         finish_tool_truth: builder.finish_tool_truth,
@@ -834,6 +835,7 @@ pub(super) fn build_inner(mut builder: ClaudeBuilder) -> Result<(Arc<State>, Age
         accepted_turns: AtomicU64::new(accepted_turns),
         steering: std::sync::OnceLock::new(),
         live_nested_starts: Atom::default(),
+        commands: Atom::default(),
         code_call_summaries: Atom::default(),
     });
     native_factory.state.set(Arc::downgrade(&state));

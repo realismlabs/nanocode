@@ -1,5 +1,6 @@
 mod refusal_fallback;
 mod refused_pdf;
+mod slow_command;
 
 use std::collections::VecDeque;
 use std::future::Future;
@@ -1630,6 +1631,7 @@ pub fn verify(
     })?;
     refused_pdf::verify(seed, mutation)?;
     refusal_fallback::verify(seed, mutation)?;
+    slow_command::verify(seed, mutation)?;
     stats.prefix_checks += 20;
     *digest = fnv(*digest, b"silent_failures_v3");
     Ok(())

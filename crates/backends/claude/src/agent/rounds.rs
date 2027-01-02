@@ -109,6 +109,8 @@ pub(super) fn run_rounds<'a>(
             .await?;
         }
         let mut previous_message_id = conversation.previous_message_id.clone();
+        let mut told_slow = None;
+        state.commands.set(slow_command::Commands::default());
         let mut consecutive_pause_turns: u32 = 0;
         let mut consecutive_empty_pause_turns: u32 = 0;
         for index in cursor.index..u32::MAX {
@@ -394,6 +396,7 @@ pub(super) fn run_rounds<'a>(
                     response.time_to_first_output_ns,
                 )
                 .await?;
+            let answered = nanocode_platform::now();
             if !response.replayed && cursor.recovered_code_index == Some(index) {
                 cursor.recovered_code_index = None;
             }
@@ -975,6 +978,14 @@ pub(super) fn run_rounds<'a>(
                         .as_ref()
                         .and_then(crate::deadline::Reminders::notice),
                 );
+                let commanded = state.commands.update(slow_command::Commands::end_step);
+                if commanded && !interrupted {
+                    parts.extend(state.slow_command_notice(
+                        &cursor.template.model,
+                        answered,
+                        &mut told_slow,
+                    ));
+                }
                 if !parts.is_empty() {
                     let text = parts.join("\n\n");
                     state.emit(
