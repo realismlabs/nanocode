@@ -130,6 +130,7 @@ pub enum Mutation {
     PostCompactContextBeforeRetained,
     ContextOverflowIgnored,
     RefusedPdfRecoverySkipped,
+    RefusalFallbackSkipped,
     PromptValidationSkipped,
 }
 

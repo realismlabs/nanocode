@@ -1,6 +1,6 @@
 use super::{
     Cancellation, ContentBlock, EffortPin, HistoryMessage, Message, MessagesRequest, NanocodeError,
-    ResponseContext, Result, Role, State, provider_error,
+    ResponseContext, Result, Role, State, Usage, add_usage, provider_error,
 };
 use crate::{FrozenWireProfile, ToolResultContent};
 use nanocode_agent_core::{
@@ -248,31 +248,39 @@ impl State {
                 .set_cache_control(&control)
                 .map_err(provider_error)?;
         }
-        let response = self
-            .response(
-                &messages,
-                None,
-                &Cancellation::default(),
-                None,
-                0,
-                ResponseContext {
-                    origin: self.host_context.clone(),
-                    disable_tools: false,
-                    force_text: false,
-                    container: None,
-                    previous_message_id: None,
-                    template: Some(&template),
-                    wire_profile: wire_profile.as_ref(),
-                    effect: None,
-                    journal: None,
-                    threaded: false,
-                    preempt: None,
-                    stamp: None,
-                },
-            )
-            .await
-            .map_err(|failure| failure.error)?
-            .message;
+        let mut usage = Usage::default();
+        let response = loop {
+            let response = self
+                .response(
+                    &messages,
+                    None,
+                    &Cancellation::default(),
+                    None,
+                    0,
+                    ResponseContext {
+                        origin: self.host_context.clone(),
+                        disable_tools: false,
+                        force_text: false,
+                        container: None,
+                        previous_message_id: None,
+                        template: Some(&template),
+                        wire_profile: wire_profile.as_ref(),
+                        effect: None,
+                        journal: None,
+                        threaded: false,
+                        preempt: None,
+                        stamp: None,
+                    },
+                )
+                .await
+                .map_err(|failure| failure.error)?
+                .message;
+            add_usage(&mut usage, &response.usage);
+            let Some(fallback) = self.fallback_for(&template.model, &response) else {
+                break response;
+            };
+            self.fall_back(&mut template, fallback);
+        };
         let text = response
             .content
             .iter()
@@ -294,9 +302,6 @@ impl State {
                 },
             ));
         }
-        Ok(SideAnswer::new(
-            text,
-            Some(super::turn_usage(&response.usage)),
-        ))
+        Ok(SideAnswer::new(text, Some(super::turn_usage(&usage))))
     }
 }

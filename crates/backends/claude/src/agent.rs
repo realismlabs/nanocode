@@ -2822,11 +2822,18 @@ fn refusal_fallback(model: &str, details: Option<&Value>) -> Option<&'static str
     }
     let category = details?.get("category")?.as_str()?;
     let fallback = match (model, category) {
-        ("claude-opus-5-6" | "claude-sonnet-5-6", _) => return None,
-        ("claude-opus-5-5", "bio" | "frontier_llm") => "claude-opus-5",
-        ("claude-opus-5-5" | "claude-opus-5", "cyber") => "claude-opus-4-8",
-        ("claude-sonnet-5-5", "cyber" | "frontier_llm") => "claude-sonnet-5",
-        ("claude-opus-5-5" | "claude-opus-5" | "claude-sonnet-5-5", _) => return None,
+        ("claude-opus-5-6", "frontier_llm" | "cryptanalysis") => "claude-opus-5-5",
+        ("claude-opus-5-5", "frontier_llm" | "cryptanalysis")
+        | ("claude-opus-5-6" | "claude-opus-5-5", "bio") => "claude-opus-5",
+        ("claude-opus-5-6" | "claude-opus-5-5" | "claude-opus-5", "cyber") => "claude-opus-4-8",
+        ("claude-sonnet-5-6", "bio" | "cryptanalysis") => "claude-sonnet-5-5",
+        ("claude-sonnet-5-6" | "claude-sonnet-5-5", "cyber" | "frontier_llm")
+        | ("claude-sonnet-5-5", "cryptanalysis") => "claude-sonnet-5",
+        (
+            "claude-opus-5-6" | "claude-opus-5-5" | "claude-opus-5" | "claude-opus-4-8"
+            | "claude-sonnet-5-6" | "claude-sonnet-5-5" | "claude-sonnet-5",
+            _,
+        ) => return None,
         (_, "bio" | "frontier_llm") => "claude-opus-5",
         (_, "cyber") => "claude-opus-4-8",
         _ => return None,
@@ -3338,6 +3345,12 @@ impl FallbackLatch {
             }
         }
     }
+}
+
+enum ServerSummary {
+    Served(crate::MessageResponse, ContentBlock),
+    Refused(crate::MessageResponse),
+    Declined,
 }
 
 struct Refused<'a> {
@@ -6737,6 +6750,29 @@ impl State {
                 .is_ok_and(nanocode_agent_core::ClaudeModel::supports_effort_updates)
     }
 
+    pub(super) fn fallback_for(
+        &self,
+        model: &str,
+        response: &crate::MessageResponse,
+    ) -> Option<&'static str> {
+        (response.stop_reason == Some(StopReason::Refusal)
+            && self.refusal_fallback_scope != RefusalFallbackScope::Off
+            && !crate::sim::mutated(crate::sim::Mutation::RefusalFallbackSkipped))
+        .then(|| refusal_fallback(model, response.stop_details.as_ref()))
+        .flatten()
+    }
+
+    fn fall_back(&self, template: &mut MessagesRequest, fallback: &str) {
+        nanocode_trace::warn!(
+            target: "nanocode_claude",
+            session_id = %self.session_id,
+            refusing_model = %template.model,
+            fallback_model = fallback,
+            "Claude's safety classifier stopped a summary or a side answer; asking the model Claude Code falls back to for its category"
+        );
+        self.retarget_template_model(template, fallback);
+    }
+
     pub(super) fn retarget_template_model(&self, template: &mut MessagesRequest, model: &str) {
         model.clone_into(&mut template.model);
         template.effort_updates = self.effort_updates_for(model);
@@ -7680,7 +7716,7 @@ impl State {
         step: &str,
         template: &MessagesRequest,
         instructions: Option<&str>,
-    ) -> Result<Option<(crate::MessageResponse, ContentBlock)>> {
+    ) -> Result<ServerSummary> {
         let mut template = template.clone();
         template.compaction = Some(match instructions {
             Some(instructions) => json!({"type":"summarize","instructions":instructions}),
@@ -7723,12 +7759,15 @@ impl State {
                 if failure.error.to_string().contains("compaction") {
                     self.summary_refused.store(true, Ordering::SeqCst);
                 }
-                return Ok(None);
+                return Ok(ServerSummary::Declined);
             }
             Err(failure) => return Err(failure.error),
         };
         if let Some(upgrade) = outcome.upgrade {
             context.recovery_notices.push(upgrade.notice);
+        }
+        if outcome.message.stop_reason == Some(StopReason::Refusal) {
+            return Ok(ServerSummary::Refused(outcome.message));
         }
         let block = outcome
             .message
@@ -7737,10 +7776,12 @@ impl State {
             .find(|block| matches!(block, ContentBlock::Compaction { .. }))
             .cloned();
         Ok(match (outcome.message.stop_reason, block) {
-            (Some(StopReason::Compaction), Some(block)) => Some((outcome.message, block)),
+            (Some(StopReason::Compaction), Some(block)) => {
+                ServerSummary::Served(outcome.message, block)
+            }
             _ => {
                 self.summary_refused.store(true, Ordering::SeqCst);
-                None
+                ServerSummary::Declined
             }
         })
     }

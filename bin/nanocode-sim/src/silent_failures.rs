@@ -1,3 +1,4 @@
+mod refusal_fallback;
 mod refused_pdf;
 
 use std::collections::VecDeque;
@@ -1628,6 +1629,7 @@ pub fn verify(
         check_code_mode_image_paths_and_wait_guidance()
     })?;
     refused_pdf::verify(seed, mutation)?;
+    refusal_fallback::verify(seed, mutation)?;
     stats.prefix_checks += 20;
     *digest = fnv(*digest, b"silent_failures_v3");
     Ok(())

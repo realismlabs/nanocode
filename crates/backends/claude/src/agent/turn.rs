@@ -430,6 +430,37 @@ fn server_compaction_history(
     kept
 }
 
+fn recover_context(template: &mut MessagesRequest) {
+    template.effort_updates = false;
+    match recovery_thinking(&template.model) {
+        RecoveryThinking::Disabled => {
+            template.thinking = Some(json!({"type":"disabled"}));
+            template.output_config = None;
+        }
+        RecoveryThinking::AdaptiveLow => {
+            template.thinking = Some(json!({
+                "type":"adaptive",
+                "block_binding":{"prefix_mismatch_behavior":"drop_block"},
+            }));
+            template.output_config = Some(crate::OutputConfig {
+                effort: Some(crate::Effort::Low),
+                format: None,
+            });
+        }
+        RecoveryThinking::BetweenTools => {
+            template.thinking = Some(json!({"type":"between_tools"}));
+            template.output_config = Some(crate::OutputConfig {
+                effort: Some(crate::Effort::Low),
+                format: None,
+            });
+        }
+    }
+}
+
+fn fallback_step(fallback: Option<&str>, step: &str) -> String {
+    fallback.map_or_else(|| step.to_owned(), |model| format!("{model}-{step}"))
+}
+
 pub(super) fn summarize_locked<'a>(
     state: &'a State,
     context: &'a mut Conversation,
@@ -516,30 +547,7 @@ pub(super) fn summarize_locked<'a>(
         let mut template = cursor.template.clone();
         let mut inline_effort_low = false;
         if matches!(mode, CompactionMode::ContextRecovery) {
-            template.effort_updates = false;
-            match recovery_thinking(&template.model) {
-                RecoveryThinking::Disabled => {
-                    template.thinking = Some(json!({"type":"disabled"}));
-                    template.output_config = None;
-                }
-                RecoveryThinking::AdaptiveLow => {
-                    template.thinking = Some(json!({
-                        "type":"adaptive",
-                        "block_binding":{"prefix_mismatch_behavior":"drop_block"},
-                    }));
-                    template.output_config = Some(crate::OutputConfig {
-                        effort: Some(crate::Effort::Low),
-                        format: None,
-                    });
-                }
-                RecoveryThinking::BetweenTools => {
-                    template.thinking = Some(json!({"type":"between_tools"}));
-                    template.output_config = Some(crate::OutputConfig {
-                        effort: Some(crate::Effort::Low),
-                        format: None,
-                    });
-                }
-            }
+            recover_context(&mut template);
         } else if matches!(mode, CompactionMode::Automatic) {
             if crate::sim::mutated(crate::sim::Mutation::CompactionDropsEffortUpdates) {
                 template.effort_updates = false;
@@ -554,30 +562,45 @@ pub(super) fn summarize_locked<'a>(
         }
         let prompt = instructions
             .map(|text| format!("{COMPACTION_INSTRUCTIONS}\n\n## Compact Instructions\n{text}"));
-        let served = if matches!(mode, CompactionMode::ContextRecovery)
-            || state.summary_refused.load(Ordering::SeqCst)
-            || state.holds_back_formats()
-            || template
-                .model
-                .parse::<ModelSelection>()
-                .ok()
-                .and_then(|model| model.as_claude())
-                .is_none()
-        {
-            None
-        } else {
-            state
+        let mut spent = Usage::default();
+        let mut fallback = None;
+        let served = loop {
+            if matches!(mode, CompactionMode::ContextRecovery)
+                || state.summary_refused.load(Ordering::SeqCst)
+                || state.holds_back_formats()
+                || template
+                    .model
+                    .parse::<ModelSelection>()
+                    .ok()
+                    .and_then(|model| model.as_claude())
+                    .is_none()
+            {
+                break None;
+            }
+            let summarized = state
                 .summarized_by_server(
                     context,
                     &messages,
                     &tools,
                     cancel,
                     cursor,
-                    step,
+                    &fallback_step(fallback, step),
                     &template,
                     prompt.as_deref(),
                 )
-                .await?
+                .await?;
+            match summarized {
+                ServerSummary::Served(response, block) => break Some((response, block)),
+                ServerSummary::Declined => break None,
+                ServerSummary::Refused(response) => {
+                    add_usage(&mut spent, &response.usage);
+                    let Some(model) = state.fallback_for(&template.model, &response) else {
+                        break None;
+                    };
+                    state.fall_back(&mut template, model);
+                    fallback = Some(model);
+                }
+            }
         };
         if state.summary_refused.load(Ordering::SeqCst) {
             plain_summaries(&mut messages);
@@ -620,7 +643,7 @@ pub(super) fn summarize_locked<'a>(
                 let mut stripped_binding = false;
                 for (force_text, step) in [(false, step), (true, forced.as_str())] {
                     let outcome = loop {
-                        let effect = cursor.effect(state, step);
+                        let effect = cursor.effect(state, &fallback_step(fallback, step));
                         let outcome = state
                             .response(
                                 &messages,
@@ -673,7 +696,20 @@ pub(super) fn summarize_locked<'a>(
                             {
                                 stripped_binding = true;
                             }
-                            outcome => break outcome.map_err(|failure| failure.error)?,
+                            outcome => {
+                                let outcome = outcome.map_err(|failure| failure.error)?;
+                                let Some(model) =
+                                    state.fallback_for(&template.model, &outcome.message)
+                                else {
+                                    break outcome;
+                                };
+                                add_usage(&mut spent, &outcome.message.usage);
+                                state.fall_back(&mut template, model);
+                                if matches!(mode, CompactionMode::ContextRecovery) {
+                                    recover_context(&mut template);
+                                }
+                                fallback = Some(model);
+                            }
                         }
                     };
                     if let Some(upgrade) = outcome.upgrade {
@@ -818,7 +854,8 @@ pub(super) fn summarize_locked<'a>(
             &context.packed_messages(),
         );
         State::hook_context(context, &outcome?);
-        Ok(response.usage)
+        add_usage(&mut spent, &response.usage);
+        Ok(spent)
     })
 }
 
