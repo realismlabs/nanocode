@@ -108,6 +108,7 @@ pub enum Mutation {
     CodeOutputUnbounded,
     CodeOutputCapped,
     FinishRecoverySkipped,
+    BlockedRecoverySkipped,
     OutputLimitRetryUsesContinuation,
 }
 

@@ -1,3 +1,4 @@
+mod blocked_gemini;
 mod refusal_fallback;
 mod refused_pdf;
 mod slow_command;
@@ -260,7 +261,7 @@ async fn check_antigravity_resume_session_id(kv: SimSql) -> Result<(), String> {
     Ok(())
 }
 
-async fn check_antigravity_eof_and_blocks(kv: SimSql) -> Result<(), String> {
+async fn check_antigravity_eof(kv: SimSql) -> Result<(), String> {
     let truncated = finish_chunk(vec![json!({"text": "partial before drop"})], None);
     let eof_sender = ScriptedSender::new(vec![truncated.clone(), truncated]);
     let harness = agy_harness(Arc::clone(&eof_sender) as Arc<dyn Sender>).retry(RetryPolicy {
@@ -293,26 +294,6 @@ async fn check_antigravity_eof_and_blocks(kv: SimSql) -> Result<(), String> {
     if eof_sender.bodies.get().len() != 2 {
         return Err("NC-S2: truncated stream did not exhaust its single retry".to_owned());
     }
-
-    let blocked_sender = ScriptedSender::new(vec![json!({
-        "promptFeedback": {"blockReason": "SAFETY", "blockReasonMessage": "blocked"},
-        "candidates": []
-    })]);
-    let blocked_rt = build_agy_runtime(&kv, Arc::clone(&blocked_sender) as Arc<dyn Sender>, false)?;
-    let (blocked_agent, _events) = blocked_rt
-        .spawn()
-        .build()
-        .await
-        .map_err(|error| format!("blocked spawn: {error}"))?;
-    let blocked_outcome = blocked_agent
-        .prompt(PromptRequest::new("blocked test"))
-        .await
-        .map_err(|error| format!("blocked admit: {error}"))?
-        .result()
-        .await;
-    if blocked_outcome.is_ok() || blocked_sender.bodies.get().len() != 1 {
-        return Err("NC-S1: promptFeedback blockReason must fail immediately".to_owned());
-    }
     Ok(())
 }
 
@@ -325,10 +306,9 @@ async fn check_antigravity_finish_reasons(kv: SimSql) -> Result<(), String> {
         "SPII",
         "UNEXPECTED_TOOL_CALL",
     ] {
-        let sender = ScriptedSender::new(vec![
-            stop_chunk("stale earlier text"),
-            finish_chunk(vec![json!({"text": "cut"})], Some(reason)),
-        ]);
+        let mut chunks = vec![finish_chunk(vec![json!({"text": "cut"})], Some(reason)); 5];
+        chunks.insert(0, stop_chunk("stale earlier text"));
+        let sender = ScriptedSender::new(chunks);
         let rt = build_agy_runtime(&kv, sender as Arc<dyn Sender>, false)?;
         let (agent, _events) = rt
             .spawn()
@@ -1567,11 +1547,7 @@ pub fn verify(
         "silent_failures resume",
         check_antigravity_resume_session_id,
     )?;
-    run_async(
-        seed,
-        "silent_failures eof",
-        check_antigravity_eof_and_blocks,
-    )?;
+    run_async(seed, "silent_failures eof", check_antigravity_eof)?;
     run_async(
         seed,
         "silent_failures finish",
@@ -1630,6 +1606,7 @@ pub fn verify(
         check_code_mode_image_paths_and_wait_guidance()
     })?;
     refused_pdf::verify(seed, mutation)?;
+    blocked_gemini::verify(seed, mutation)?;
     refusal_fallback::verify(seed, mutation)?;
     slow_command::verify(seed, mutation)?;
     stats.prefix_checks += 20;

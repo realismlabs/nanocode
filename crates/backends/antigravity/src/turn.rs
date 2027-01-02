@@ -349,12 +349,20 @@ struct CallBatch<'a> {
     instruction_revision: Option<u64>,
 }
 
+fn blocked_reply(reason: &str) -> Option<ClientError> {
+    matches!(
+        reason.to_ascii_uppercase().as_str(),
+        "SAFETY" | "RECITATION" | "PROHIBITED_CONTENT" | "BLOCKLIST" | "SPII"
+    )
+    .then(|| ClientError::Blocked(format!("response stopped with finish_reason={reason}")))
+}
+
 fn finish_reason_error(reason: Option<&str>, called: bool) -> Option<NanocodeError> {
     let reason = reason?;
+    if let Some(error) = blocked_reply(reason) {
+        return Some(model_error(&error));
+    }
     match reason.to_ascii_uppercase().as_str() {
-        "SAFETY" | "RECITATION" | "PROHIBITED_CONTENT" | "BLOCKLIST" | "SPII" => Some(model_error(
-            &ClientError::Blocked(format!("response stopped with finish_reason={reason}")),
-        )),
         "MALFORMED_FUNCTION_CALL" | "UNEXPECTED_TOOL_CALL" => Some(model_error(
             &ClientError::Decode(format!("response stopped with finish_reason={reason}")),
         )),
@@ -373,6 +381,8 @@ struct StreamReply {
 }
 
 const OUTPUT_LIMIT_RETRIES: u32 = 3;
+const BLOCKED_RETRIES: u32 = 4;
+const BLOCKED: &str = "Error: A response attempt was blocked by content safety filters\nPlease provide a response that complies with content policies, or briefly explain to the user why you cannot help with this request";
 const CONTINUE_TRUNCATED: &str =
     "The output limit cut this response short. Continue directly from where it stopped.";
 
@@ -380,12 +390,15 @@ enum FinishRecovery {
     Continue(String),
     RetryOutputLimit,
     RetryMalformedCall,
+    RetryBlocked(ClientError),
 }
 
 impl FinishRecovery {
     fn from_reply(reply: &Reply) -> Option<Self> {
         let reason = reply.finish_reason.as_deref()?;
-        if reason.eq_ignore_ascii_case("MALFORMED_FUNCTION_CALL") {
+        if let Some(error) = blocked_reply(reason) {
+            Some(Self::RetryBlocked(error))
+        } else if reason.eq_ignore_ascii_case("MALFORMED_FUNCTION_CALL") {
             Some(Self::RetryMalformedCall)
         } else if reason.eq_ignore_ascii_case("MAX_TOKENS") && !has_calls(&reply.parts) {
             let text = visible(&reply.parts);
@@ -403,6 +416,7 @@ impl FinishRecovery {
 struct FinishRetries {
     continuation_or_malformed: u32,
     output_limit: u32,
+    blocked: u32,
 }
 
 impl FinishRetries {
@@ -410,10 +424,17 @@ impl FinishRetries {
         let recovery = FinishRecovery::from_reply(reply)?;
         let remaining = match recovery {
             FinishRecovery::RetryOutputLimit => &mut self.output_limit,
+            FinishRecovery::RetryBlocked(_) => &mut self.blocked,
             _ => &mut self.continuation_or_malformed,
         };
         *remaining = remaining.checked_sub(1)?;
         Some(recovery)
+    }
+
+    const fn take_blocked(&mut self) -> bool {
+        let retries = self.blocked > 0;
+        self.blocked = self.blocked.saturating_sub(1);
+        retries
     }
 }
 
@@ -442,6 +463,27 @@ fn output_limit_nudge(remaining: u32) -> Content {
         ))
     };
     Content::user(vec![Part::text(text)])
+}
+
+fn retry_blocked(
+    request: &mut Request<'_>,
+    stream: &mut ModelStream<'_>,
+    attempt: u32,
+    remaining: u32,
+    error: &ClientError,
+) {
+    let next_attempt = attempt.saturating_add(1);
+    stream.observe(StreamEvent::Retrying {
+        attempt,
+        next_attempt,
+        max_attempts: u64::from(next_attempt) + u64::from(remaining),
+        delay: std::time::Duration::ZERO,
+        error,
+        error_class: "blocked",
+    });
+    if request.extra.is_none() {
+        Arc::make_mut(&mut request.contents).push(Content::user(vec![Part::text(BLOCKED)]));
+    }
 }
 
 fn prepend_partial(parts: &mut Vec<Part>, mut partial: String) {
@@ -474,18 +516,32 @@ async fn stream_reply(
     let mut retries = FinishRetries {
         continuation_or_malformed: if recover { client.max_retries() } else { 0 },
         output_limit: if recover { OUTPUT_LIMIT_RETRIES } else { 0 },
+        blocked: if crate::sim::mutated(crate::sim::Mutation::BlockedRecoverySkipped) {
+            0
+        } else {
+            BLOCKED_RETRIES
+        },
     };
     let mut retry_nudge = None;
     loop {
         stream.attempt_base = attempts;
-        let (mut reply, used, served_priority) = client
+        let streamed = client
             .stream_contents_with_tier(
                 &request.profile.model,
                 request.body(retry_nudge.as_ref()),
                 &request.facts(),
                 &mut |event| stream.observe(event),
             )
-            .await?;
+            .await;
+        let (mut reply, used, served_priority) = match streamed {
+            Err(error @ ClientError::Blocked(_)) if retries.take_blocked() => {
+                attempts = attempts.saturating_add(1);
+                retry_nudge = None;
+                retry_blocked(&mut request, stream, 1, retries.blocked, &error);
+                continue;
+            }
+            streamed => streamed?,
+        };
         attempts = attempts.saturating_add(used);
         let priority = nanocode_agent_core::ServiceTier::from_fast_mode(request.fast_mode)
             .served(served_priority.map(nanocode_agent_core::ServiceTier::from_fast_mode))
@@ -522,6 +578,10 @@ async fn stream_reply(
                     error: &error,
                     error_class: "malformed_function_call",
                 });
+            }
+            FinishRecovery::RetryBlocked(error) => {
+                retry_nudge = None;
+                retry_blocked(&mut request, stream, used, retries.blocked, &error);
             }
         }
     }

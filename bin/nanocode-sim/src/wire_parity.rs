@@ -93,6 +93,7 @@ pub enum WireParityMutation {
     ClaudeSlowCommandNoteSkipped,
     AntigravityRefusedPdfRecoverySkipped,
     AntigravityFinishRecoverySkipped,
+    AntigravityBlockedRecoverySkipped,
     AntigravityOutputLimitRetryUsesContinuation,
     SubagentInheritsFastMode,
     SubagentInheritsOneHourCache,
@@ -163,6 +164,7 @@ impl WireParityMutation {
         Self::ClaudeSlowCommandNoteSkipped,
         Self::AntigravityRefusedPdfRecoverySkipped,
         Self::AntigravityFinishRecoverySkipped,
+        Self::AntigravityBlockedRecoverySkipped,
         Self::AntigravityOutputLimitRetryUsesContinuation,
         Self::SubagentInheritsFastMode,
         Self::SubagentInheritsOneHourCache,
@@ -240,6 +242,7 @@ impl WireParityMutation {
                 Some(Self::AntigravityRefusedPdfRecoverySkipped)
             }
             "antigravity_finish_recovery_skipped" => Some(Self::AntigravityFinishRecoverySkipped),
+            "antigravity_blocked_recovery_skipped" => Some(Self::AntigravityBlockedRecoverySkipped),
             "antigravity_output_limit_retry_uses_continuation" => {
                 Some(Self::AntigravityOutputLimitRetryUsesContinuation)
             }
@@ -319,6 +322,7 @@ impl WireParityMutation {
             Self::ClaudeSlowCommandNoteSkipped => "claude_slow_command_note_skipped",
             Self::AntigravityRefusedPdfRecoverySkipped => "antigravity_refused_pdf_recovery_skipped",
             Self::AntigravityFinishRecoverySkipped => "antigravity_finish_recovery_skipped",
+            Self::AntigravityBlockedRecoverySkipped => "antigravity_blocked_recovery_skipped",
             Self::AntigravityOutputLimitRetryUsesContinuation => {
                 "antigravity_output_limit_retry_uses_continuation"
             }
