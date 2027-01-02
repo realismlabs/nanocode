@@ -133,6 +133,7 @@ pub enum Mutation {
     RefusalFallbackSkipped,
     RefusalFallbackOutlivesReopen,
     SlowCommandNoteSkipped,
+    DeveloperMessageWaitsTurn,
     PromptValidationSkipped,
 }
 

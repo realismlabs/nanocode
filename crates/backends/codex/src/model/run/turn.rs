@@ -1068,6 +1068,7 @@ impl ModelRun {
         }
         let TurnSteering {
             receiver: steers,
+            notices,
             retained: retained_steers,
             mut preempt,
             instant_tool_steering,
@@ -1098,6 +1099,7 @@ impl ModelRun {
         loop {
             let call_index = self.stats.model_calls + 1;
             if !first_batch || !resumed {
+                self.append_developer_messages(&mut session.conversation, &notices)?;
                 let delivered = self.stats.steers;
                 model_call_index.store(call_index, std::sync::atomic::Ordering::Release);
                 pending_steers.extend(steers.drain());
@@ -1458,6 +1460,36 @@ impl ModelRun {
             )
             .await?;
         }
+    }
+
+    fn append_developer_messages(
+        &self,
+        conversation: &mut ConversationState,
+        notices: &crate::agent::execution::NoticeQueue,
+    ) -> Result<()> {
+        if crate::sim::mutated(crate::sim::Mutation::DeveloperMessageWaitsTurn) {
+            return Ok(());
+        }
+        for (text, prefix) in notices.drain() {
+            if prefix.is_some_and(|prefix| conversation.developer_notice_current(&prefix, &text)) {
+                continue;
+            }
+            self.events.emit(
+                AgentEventKind::ContextNotice,
+                ContextNotice {
+                    after_model_call_index: self.stats.model_calls,
+                    role: "developer",
+                    text: &text,
+                },
+            )?;
+            conversation.append_client([ResponseItem::message(
+                MessageRole::Developer,
+                [ContentItem::InputText {
+                    text: text.into_boxed_str(),
+                }],
+            )]);
+        }
+        Ok(())
     }
 
     pub(super) async fn drain_steers(

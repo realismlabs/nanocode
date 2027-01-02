@@ -1045,6 +1045,8 @@ default_table='
 1 canary_wire_parity_claude_refusal_fallback canary:4 --scenario wire_parity --mutation claude_refusal_fallback_skipped
 1 canary_wire_parity_claude_refusal_fallback_reopen canary:4 --scenario wire_parity --mutation claude_refusal_fallback_outlives_reopen
 1 canary_wire_parity_claude_slow_command_note canary:4 --scenario wire_parity --mutation claude_slow_command_note_skipped
+1 canary_wire_parity_claude_developer_message canary:4 --scenario wire_parity --mutation claude_developer_message_waits_turn
+1 canary_wire_parity_codex_developer_message canary:4 --scenario wire_parity --mutation codex_developer_message_waits_turn
 1 canary_wire_parity_antigravity_refused_pdf canary:4 --scenario wire_parity --mutation antigravity_refused_pdf_recovery_skipped
 1 canary_wire_parity_antigravity_blocked_recovery canary:4 --scenario wire_parity --mutation antigravity_blocked_recovery_skipped
 1 canary_wire_parity_antigravity_finish_recovery canary:4 --scenario wire_parity --mutation antigravity_finish_recovery_skipped

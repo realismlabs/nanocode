@@ -935,6 +935,7 @@ pub(crate) struct SteerReceipt {
 }
 
 pub(crate) type SteerQueue = Arc<nanocode_sync::Inbox<QueuedSteer>>;
+pub(crate) type NoticeQueue = Arc<nanocode_sync::Inbox<(String, Option<String>)>>;
 pub(crate) type SteerSender = std::sync::Weak<nanocode_sync::Inbox<QueuedSteer>>;
 
 const DELIVERY_PENDING: u8 = 0;

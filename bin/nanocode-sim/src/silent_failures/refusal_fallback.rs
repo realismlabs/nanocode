@@ -334,7 +334,7 @@ async fn check_compacted(store: &Store, reopens: bool) -> Result<(), String> {
     runtime.shutdown().await.map_err(|error| error.to_string())
 }
 
-fn within<T>(
+pub(super) fn within<T>(
     seed: u64,
     clock: &Arc<Clock>,
     label: &str,

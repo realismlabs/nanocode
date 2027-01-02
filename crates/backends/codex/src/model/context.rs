@@ -118,6 +118,7 @@ impl ContextState {
         managed: &ManagedSessionState,
         config: &ModelConfig,
     ) {
+        let current = config.host_instructions();
         let latest = managed
             .history()
             .filter_map(|item| {
@@ -136,7 +137,11 @@ impl ContextState {
                     return None;
                 };
                 let id = id.as_ref();
-                if id.is_some_and(|id| managed.client_authored().contains(id.as_str()))
+                let host = id.is_some_and(|id| id.starts_with(HOST_INSTRUCTIONS_ID_PREFIX))
+                    || canonical_host_instructions(text).is_some()
+                    || text.as_ref() == current;
+                if !host
+                    || id.is_some_and(|id| managed.client_authored().contains(id.as_str()))
                     || super::input::is_persistent_message(text)
                 {
                     return None;
@@ -162,7 +167,6 @@ impl ContextState {
             })
             .last()
             .flatten();
-        let current = config.host_instructions();
         let legacy_identity = config.codesign && !matches!(config.model, Model::Custom(_));
         let already_visible = latest.is_some_and(|(text, id)| {
             if id.is_some_and(|id| id.starts_with(HOST_INSTRUCTIONS_ID_PREFIX)) {

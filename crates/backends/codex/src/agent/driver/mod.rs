@@ -1412,6 +1412,7 @@ impl AgentDriver {
             let (steer_preempt, steer_preempt_rx) = watch::channel(0_u64);
             let steer_rx: SteerQueue = Arc::default();
             let steers = Arc::downgrade(&steer_rx);
+            let notices: crate::agent::execution::NoticeQueue = Arc::default();
             let mut accepted_steers = retained_steers
                 .iter()
                 .filter(|steer| steer.model_call_index.is_none())
@@ -1455,6 +1456,7 @@ impl AgentDriver {
                             preempt: steer_preempt_rx,
                             instant_tool_steering: self.spawner.instant_tool_steering,
                             receiver: steer_rx,
+                            notices: Arc::clone(&notices),
                             retained: retained_steers,
                             model_call_index: Arc::clone(&model_call_index),
                             ending: TurnEnding {
@@ -1913,7 +1915,14 @@ impl AgentDriver {
                                 drop(result.send(Err(model_change_locked())));
                             }
                             Some(Command::AppendDeveloperMessage { text, result }) => {
-                                pending_developer_messages.push((text, result));
+                                notices.push((text, result.prefix().map(str::to_owned)));
+                                complete_developer_message(result, Ok(()), || {
+                                    agent_session_context(
+                                        latest_fork_checkpoint.as_deref(),
+                                        self.workspace.as_deref(),
+                                        &self.spawner.context_source,
+                                    )
+                                });
                             }
                             Some(Command::Context { result }) => {
                                 let checkpoint = fork_snapshot_rx
@@ -2201,6 +2210,13 @@ impl AgentDriver {
                 intake.close();
             }
             drop(result.send(outcome));
+            pending_developer_messages.extend(notices.drain().into_iter().map(|(text, prefix)| {
+                let (result, _) = oneshot::channel();
+                (
+                    text,
+                    super::turn::DeveloperMessageResult::Notice { prefix, result },
+                )
+            }));
             if reopen_after_turn {
                 for (_, message_result) in pending_developer_messages.drain(..) {
                     message_result.fail(NanocodeError::AgentStopped);

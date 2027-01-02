@@ -177,6 +177,20 @@ pub(super) fn run_rounds<'a>(
                     .defer_cursor(&mut cursor, conversation, journal)
                     .await?;
             }
+            if !replaying_boundary
+                && context::place_developer_notices(
+                    state,
+                    &request.events,
+                    index,
+                    &mut cursor,
+                    &mut pending,
+                )
+            {
+                state.retain_pending(&mut cursor, &pending);
+                state
+                    .defer_cursor(&mut cursor, conversation, journal)
+                    .await?;
+            }
 
             if (state.low_effort_rounds || state.result_effort.is_some())
                 && cursor.template.effort_updates

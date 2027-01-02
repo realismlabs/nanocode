@@ -32,6 +32,49 @@ pub(super) fn append_developer_notice<'a>(
     })
 }
 
+#[inline(never)]
+pub(super) fn place_developer_notices(
+    state: &State,
+    events: &AgentEventPublisher,
+    index: u32,
+    cursor: &mut Cursor,
+    pending: &mut history::History,
+) -> bool {
+    let awaits_answer = pending
+        .iter()
+        .rfind(|message| message.role() != Role::System)
+        .is_some_and(|message| message.role() == Role::User);
+    if !awaits_answer
+        || state.developer_notices.read(Vec::is_empty)
+        || crate::sim::mutated(crate::sim::Mutation::DeveloperMessageWaitsTurn)
+    {
+        return false;
+    }
+    let native = cursor
+        .template
+        .model
+        .parse::<nanocode_agent_core::ClaudeModel>()
+        .is_ok_and(nanocode_agent_core::ClaudeModel::supports_effort_updates);
+    for (id, text) in state.developer_notices.update(std::mem::take) {
+        let (role, content) = if native {
+            (Role::System, text.clone())
+        } else {
+            (
+                Role::User,
+                format!("{DEVELOPER_NOTICE_OPEN}{text}{DEVELOPER_NOTICE_CLOSE}"),
+            )
+        };
+        state.emit(
+            events,
+            AgentEventKind::ContextNotice,
+            json!({"after_model_call_index": index, "role": role, "text": text}),
+        );
+        pending.push(Message::text(role, content).into());
+        cursor.developer_notice_ids.insert(id);
+    }
+    true
+}
+
 async fn append_admitted(
     state: Arc<State>,
     text: String,

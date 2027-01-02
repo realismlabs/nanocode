@@ -1,4 +1,5 @@
 mod blocked_gemini;
+mod developer_messages;
 mod refusal_fallback;
 mod refused_pdf;
 mod slow_command;
@@ -1609,6 +1610,7 @@ pub fn verify(
     blocked_gemini::verify(seed, mutation)?;
     refusal_fallback::verify(seed, mutation)?;
     slow_command::verify(seed, mutation)?;
+    developer_messages::verify(seed, mutation)?;
     stats.prefix_checks += 20;
     *digest = fnv(*digest, b"silent_failures_v3");
     Ok(())

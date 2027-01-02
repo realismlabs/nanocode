@@ -203,6 +203,24 @@ impl ConversationState {
         self.managed.append_client(items);
     }
 
+    pub(super) fn developer_notice_current(&self, prefix: &str, text: &str) -> bool {
+        self.managed
+            .history()
+            .filter_map(|item| match item {
+                ResponseItem::Message {
+                    role: MessageRole::Developer,
+                    content,
+                    ..
+                } => match content.as_slice() {
+                    [ContentItem::InputText { text }] if text.starts_with(prefix) => Some(text),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .last()
+            .is_some_and(|latest| latest.ends_with(text))
+    }
+
     pub(super) const fn observe_server_reasoning(&mut self, included: bool) {
         self.managed.observe_server_reasoning(included);
     }

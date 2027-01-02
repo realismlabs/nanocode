@@ -1233,20 +1233,17 @@ impl State {
         &self,
         policy: &dyn ClaudeExecutionPolicy,
         operation: &str,
-        selected: &mut HashSet<String>,
-    ) -> Result<()> {
+        placed: &HashSet<String>,
+    ) -> Result<Vec<(String, String)>> {
         let notices = policy.developer_notices(operation.to_owned()).await?;
-        for notice in &notices {
-            selected.remove(&notice.0);
-        }
         self.developer_notices.update(|queued| {
             for notice in &notices {
-                if !queued.iter().any(|(id, _)| id == &notice.0) {
+                if !placed.contains(&notice.0) && !queued.iter().any(|(id, _)| id == &notice.0) {
                     queued.push(notice.clone());
                 }
             }
         });
-        Ok(())
+        Ok(notices)
     }
 
     async fn load(&self, operation: String, mut selected: HashSet<String>) -> Loaded {
@@ -1273,9 +1270,14 @@ impl State {
                 .await
                 .map(Some),
             Ok(None) => self
-                .merge_developer_notices(policy, &operation, &mut selected)
+                .merge_developer_notices(policy, &operation, &HashSet::new())
                 .await
-                .map(|()| None),
+                .map(|notices| {
+                    for (id, _) in &notices {
+                        selected.remove(id);
+                    }
+                    None
+                }),
             Err(error) => Err(error),
         };
         Loaded {
@@ -1345,7 +1347,7 @@ impl State {
         self.restore_snapshot(&mut conversation, std::mem::take(&mut cursor.snapshot))
             .await
             .map_err(recovery_error)?;
-        self.merge_developer_notices(policy, operation, &mut cursor.developer_notice_ids)
+        self.merge_developer_notices(policy, operation, &cursor.developer_notice_ids)
             .await?;
         self.rebind_code_only_tools(&mut cursor, &mut conversation.messages);
         *restored = Some(conversation);

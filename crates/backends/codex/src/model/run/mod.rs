@@ -142,6 +142,7 @@ pub(crate) struct TurnSteering {
     pub(crate) preempt: watch::Receiver<u64>,
     pub(crate) instant_tool_steering: bool,
     pub(crate) receiver: crate::agent::execution::SteerQueue,
+    pub(crate) notices: crate::agent::execution::NoticeQueue,
     pub(crate) retained: Vec<QueuedSteer>,
     pub(crate) model_call_index: Arc<std::sync::atomic::AtomicU32>,
     pub(crate) ending: TurnEnding,
@@ -617,27 +618,7 @@ impl ModelRun {
     pub(crate) fn developer_notice_current(&self, prefix: &str, text: &str) -> bool {
         self.session
             .as_ref()
-            .and_then(|session| {
-                session
-                    .conversation
-                    .managed
-                    .history()
-                    .filter_map(|item| match item {
-                        ResponseItem::Message {
-                            role: MessageRole::Developer,
-                            content,
-                            ..
-                        } => match content.as_slice() {
-                            [ContentItem::InputText { text }] if text.starts_with(prefix) => {
-                                Some(text)
-                            }
-                            _ => None,
-                        },
-                        _ => None,
-                    })
-                    .last()
-            })
-            .is_some_and(|latest| latest.ends_with(text))
+            .is_some_and(|session| session.conversation.developer_notice_current(prefix, text))
     }
 
     pub(crate) fn append_developer_message(

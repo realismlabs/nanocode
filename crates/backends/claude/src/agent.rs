@@ -5813,7 +5813,11 @@ fn latest_developer_notice(snapshot: &Snapshot, prefix: &str) -> Option<String> 
         .messages
         .iter()
         .rev()
-        .filter(|message| message.role() == Role::User && message.mentions(DEVELOPER_NOTICE_OPEN))
+        .filter(|message| match message.role() {
+            Role::System => true,
+            Role::User => message.mentions(DEVELOPER_NOTICE_OPEN),
+            Role::Assistant => false,
+        })
         .find_map(|message| {
             message
                 .view()
@@ -5822,8 +5826,9 @@ fn latest_developer_notice(snapshot: &Snapshot, prefix: &str) -> Option<String> 
                 .rev()
                 .find_map(|block| match block {
                     ContentBlock::Text { text, .. } => text
-                        .strip_prefix(DEVELOPER_NOTICE_OPEN)?
-                        .strip_suffix(DEVELOPER_NOTICE_CLOSE)
+                        .strip_prefix(DEVELOPER_NOTICE_OPEN)
+                        .and_then(|text| text.strip_suffix(DEVELOPER_NOTICE_CLOSE))
+                        .or_else(|| (message.role() == Role::System).then_some(text))
                         .filter(|text| text.starts_with(prefix))
                         .map(str::to_owned),
                     _ => None,

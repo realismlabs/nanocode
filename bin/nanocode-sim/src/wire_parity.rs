@@ -91,6 +91,8 @@ pub enum WireParityMutation {
     ClaudeRefusalFallbackSkipped,
     ClaudeRefusalFallbackOutlivesReopen,
     ClaudeSlowCommandNoteSkipped,
+    ClaudeDeveloperMessageWaitsTurn,
+    CodexDeveloperMessageWaitsTurn,
     AntigravityRefusedPdfRecoverySkipped,
     AntigravityFinishRecoverySkipped,
     AntigravityBlockedRecoverySkipped,
@@ -162,6 +164,8 @@ impl WireParityMutation {
         Self::ClaudeRefusalFallbackSkipped,
         Self::ClaudeRefusalFallbackOutlivesReopen,
         Self::ClaudeSlowCommandNoteSkipped,
+        Self::ClaudeDeveloperMessageWaitsTurn,
+        Self::CodexDeveloperMessageWaitsTurn,
         Self::AntigravityRefusedPdfRecoverySkipped,
         Self::AntigravityFinishRecoverySkipped,
         Self::AntigravityBlockedRecoverySkipped,
@@ -238,6 +242,8 @@ impl WireParityMutation {
                 Some(Self::ClaudeRefusalFallbackOutlivesReopen)
             }
             "claude_slow_command_note_skipped" => Some(Self::ClaudeSlowCommandNoteSkipped),
+            "claude_developer_message_waits_turn" => Some(Self::ClaudeDeveloperMessageWaitsTurn),
+            "codex_developer_message_waits_turn" => Some(Self::CodexDeveloperMessageWaitsTurn),
             "antigravity_refused_pdf_recovery_skipped" => {
                 Some(Self::AntigravityRefusedPdfRecoverySkipped)
             }
@@ -320,6 +326,8 @@ impl WireParityMutation {
             Self::ClaudeRefusalFallbackSkipped => "claude_refusal_fallback_skipped",
             Self::ClaudeRefusalFallbackOutlivesReopen => "claude_refusal_fallback_outlives_reopen",
             Self::ClaudeSlowCommandNoteSkipped => "claude_slow_command_note_skipped",
+            Self::ClaudeDeveloperMessageWaitsTurn => "claude_developer_message_waits_turn",
+            Self::CodexDeveloperMessageWaitsTurn => "codex_developer_message_waits_turn",
             Self::AntigravityRefusedPdfRecoverySkipped => "antigravity_refused_pdf_recovery_skipped",
             Self::AntigravityFinishRecoverySkipped => "antigravity_finish_recovery_skipped",
             Self::AntigravityBlockedRecoverySkipped => "antigravity_blocked_recovery_skipped",
