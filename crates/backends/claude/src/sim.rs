@@ -131,6 +131,7 @@ pub enum Mutation {
     ContextOverflowIgnored,
     RefusedPdfRecoverySkipped,
     RefusalFallbackSkipped,
+    RefusalFallbackOutlivesReopen,
     PromptValidationSkipped,
 }
 

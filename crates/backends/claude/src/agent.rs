@@ -1404,7 +1404,7 @@ impl ClaudeBuilder {
             self.fast_mode = snapshot.fast_mode;
         }
         if let Some(restored) = restored {
-            self.restored = Some(Box::new(restored));
+            self.restored = Some(Box::new(restored.reopened()));
         }
         Ok(self)
     }
@@ -1507,7 +1507,7 @@ impl ClaudeBuilder {
         self.auto_compact_window_tokens = stored
             .auto_compact_window_tokens
             .or(self.auto_compact_window_tokens);
-        self.restored = Some(Box::new(stored.snapshot.validated()?));
+        self.restored = Some(Box::new(stored.snapshot.validated()?.reopened()));
         Ok(self)
     }
 
@@ -6547,7 +6547,7 @@ impl State {
         events: &'a AgentEventPublisher,
         after_model_call_index: u32,
         compaction: (&'a mut Conversation, &'a Cancellation, CompactionMode<'a>),
-        cursor: &'a Cursor,
+        cursor: &'a mut Cursor,
         step: &'a str,
     ) -> AgentFuture<'a, Result<Usage>> {
         Box::pin(self.compact_in_turn_inner(
@@ -6564,7 +6564,7 @@ impl State {
         events: &AgentEventPublisher,
         after_model_call_index: u32,
         compaction: (&mut Conversation, &Cancellation, CompactionMode<'_>),
-        cursor: &Cursor,
+        cursor: &mut Cursor,
         step: &str,
     ) -> Result<Usage> {
         let (conversation, cancel, mode) = compaction;
@@ -6578,7 +6578,15 @@ impl State {
                 "auto_compact_token_limit": cursor.threshold,
             }),
         );
+        let fell_back = conversation.fallback_latch.model().is_some();
         let result = Box::pin(self.compact_locked(conversation, cancel, mode, cursor, step)).await;
+        if fell_back && result.is_ok() {
+            let model = match &self.escalation {
+                Some(escalation) if conversation.escalated => escalation.model.clone(),
+                _ => self.model(),
+            };
+            self.retarget_template_model(&mut cursor.template, &model);
+        }
         match &result {
             Ok(_) => self.emit(
                 events,
@@ -9397,6 +9405,7 @@ pub fn check_claude_parity(timeout_float: f64) -> std::result::Result<ClaudePari
         open: None,
         steers: Vec::new(),
         model: Some("claude-opus-5-5".into()),
+        main_model: None,
         effort: Some(crate::Effort::Max),
         summary: None,
         tokens: 0,

@@ -1043,6 +1043,7 @@ default_table='
 1 canary_wire_parity_drop_images_on_frame_cut canary:8 --scenario wire_parity --mutation drop_images_on_frame_cut
 1 canary_wire_parity_claude_refused_pdf canary:4 --scenario wire_parity --mutation claude_refused_pdf_recovery_skipped
 1 canary_wire_parity_claude_refusal_fallback canary:4 --scenario wire_parity --mutation claude_refusal_fallback_skipped
+1 canary_wire_parity_claude_refusal_fallback_reopen canary:4 --scenario wire_parity --mutation claude_refusal_fallback_outlives_reopen
 1 canary_wire_parity_antigravity_refused_pdf canary:4 --scenario wire_parity --mutation antigravity_refused_pdf_recovery_skipped
 1 canary_wire_parity_antigravity_finish_recovery canary:4 --scenario wire_parity --mutation antigravity_finish_recovery_skipped
 1 canary_wire_parity_antigravity_output_limit_retry canary:4 --scenario wire_parity --mutation antigravity_output_limit_retry_uses_continuation

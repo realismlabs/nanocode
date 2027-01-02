@@ -2515,6 +2515,7 @@ pub(crate) struct Restored {
     pub(crate) open: Option<(String, u32)>,
     pub(crate) steers: Vec<(String, PendingSteer)>,
     pub(crate) model: Option<String>,
+    pub(crate) main_model: Option<String>,
     pub(crate) effort: Option<crate::Effort>,
     pub(crate) summary: Option<String>,
     pub(crate) tokens: u64,
@@ -4206,6 +4207,7 @@ impl ClaudeFold {
                 .template
                 .as_ref()
                 .map(|template| template.request.model.clone()),
+            main_model: self.course.main_model.clone(),
             effort: self
                 .messages
                 .iter()
@@ -5509,6 +5511,8 @@ pub(crate) fn tool_output_raw(
 pub struct ClaudeCourse {
     #[serde(default, skip_serializing_if = "crate::agent::FallbackLatch::is_main")]
     pub(crate) fallback_latch: crate::agent::FallbackLatch,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) main_model: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) escalated: bool,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -5597,8 +5601,15 @@ impl ClaudeFold {
             ),
             _ => crate::agent::EffortPin::Unpinned,
         };
+        let reopened = self.open.is_none()
+            && !crate::sim::mutated(crate::sim::Mutation::RefusalFallbackOutlivesReopen);
+        let mut course = self.course.clone();
+        if reopened {
+            course.fallback_latch = crate::agent::FallbackLatch::Main;
+            course.main_model = None;
+        }
         Standing {
-            course: self.course.clone(),
+            course,
             effort_pin,
             active_context_tokens: match (
                 crate::sim::mutated(crate::sim::Mutation::ResumeEstimatesContext),

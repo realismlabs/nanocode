@@ -806,6 +806,11 @@ pub(super) fn summarize_locked<'a>(
             CompactionMode::Manual(_) => 0,
         };
         context.rounds_since_compaction = 0;
+        let course = crate::durability::ClaudeCourse {
+            fallback_latch: FallbackLatch::Main,
+            ..state.course(context)
+        };
+        context.fallback_latch = FallbackLatch::Main;
         state
             .fact_compacted(
                 cursor.operation.as_deref().unwrap_or_default(),
@@ -814,7 +819,7 @@ pub(super) fn summarize_locked<'a>(
                 (
                     context.container.as_deref(),
                     context.rapid_compactions,
-                    state.course(context),
+                    course,
                 ),
             )
             .await?;

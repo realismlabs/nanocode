@@ -89,6 +89,7 @@ pub enum WireParityMutation {
     DropImagesOnFrameCut,
     ClaudeRefusedPdfRecoverySkipped,
     ClaudeRefusalFallbackSkipped,
+    ClaudeRefusalFallbackOutlivesReopen,
     AntigravityRefusedPdfRecoverySkipped,
     AntigravityFinishRecoverySkipped,
     AntigravityOutputLimitRetryUsesContinuation,
@@ -157,6 +158,7 @@ impl WireParityMutation {
         Self::DropImagesOnFrameCut,
         Self::ClaudeRefusedPdfRecoverySkipped,
         Self::ClaudeRefusalFallbackSkipped,
+        Self::ClaudeRefusalFallbackOutlivesReopen,
         Self::AntigravityRefusedPdfRecoverySkipped,
         Self::AntigravityFinishRecoverySkipped,
         Self::AntigravityOutputLimitRetryUsesContinuation,
@@ -228,6 +230,9 @@ impl WireParityMutation {
             "drop_images_on_frame_cut" => Some(Self::DropImagesOnFrameCut),
             "claude_refused_pdf_recovery_skipped" => Some(Self::ClaudeRefusedPdfRecoverySkipped),
             "claude_refusal_fallback_skipped" => Some(Self::ClaudeRefusalFallbackSkipped),
+            "claude_refusal_fallback_outlives_reopen" => {
+                Some(Self::ClaudeRefusalFallbackOutlivesReopen)
+            }
             "antigravity_refused_pdf_recovery_skipped" => {
                 Some(Self::AntigravityRefusedPdfRecoverySkipped)
             }
@@ -307,6 +312,7 @@ impl WireParityMutation {
             Self::DropImagesOnFrameCut => "drop_images_on_frame_cut",
             Self::ClaudeRefusedPdfRecoverySkipped => "claude_refused_pdf_recovery_skipped",
             Self::ClaudeRefusalFallbackSkipped => "claude_refusal_fallback_skipped",
+            Self::ClaudeRefusalFallbackOutlivesReopen => "claude_refusal_fallback_outlives_reopen",
             Self::AntigravityRefusedPdfRecoverySkipped => "antigravity_refused_pdf_recovery_skipped",
             Self::AntigravityFinishRecoverySkipped => "antigravity_finish_recovery_skipped",
             Self::AntigravityOutputLimitRetryUsesContinuation => {

@@ -153,7 +153,7 @@ pub(super) fn run_rounds<'a>(
                             &request.events,
                             index,
                             (conversation, cancel, CompactionMode::Automatic),
-                            &cursor,
+                            &mut cursor,
                             &format!("compact-{index}"),
                         )
                         .await?,

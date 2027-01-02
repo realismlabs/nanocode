@@ -35,6 +35,7 @@ impl ClaudeBuilder {
             previous_message_id,
             container,
             model,
+            main_model,
             effort,
             summary,
             tokens,
@@ -52,7 +53,8 @@ impl ClaudeBuilder {
             ..
         } = restored;
         let mut this = self;
-        this.folded_route = model.clone().map(|model| (model, effort));
+        let main_model = main_model.or_else(|| model.clone());
+        this.folded_route = main_model.clone().map(|model| (model, effort));
         this.folded_wire_seed = wire_seed;
         this.folded_wire_body = wire_body;
         this.folded_system = system;
@@ -213,7 +215,7 @@ impl ClaudeBuilder {
                 }
             });
         let snapshot = Snapshot {
-            model,
+            model: main_model,
             effort: restore_effort,
             context,
             conversation: Conversation {
@@ -427,11 +429,17 @@ impl Default for Snapshot {
     }
 }
 impl Snapshot {
+    pub(super) fn reopened(mut self) -> Self {
+        self.conversation.fallback_latch = FallbackLatch::Main;
+        self
+    }
+
     pub(super) fn same_persisted(&self, other: &Self) -> bool {
         let mut configured = self.clone();
         let mut stored = other.clone();
         for snapshot in [&mut configured, &mut stored] {
             snapshot.conversation.deferred = None;
+            snapshot.conversation.fallback_latch = FallbackLatch::Main;
             if let Some(context) = &mut snapshot.context {
                 context.text = None;
                 context.template = None;
@@ -965,7 +973,9 @@ impl State {
             true => std::mem::take(&mut pages.messages),
             false => Vec::new(),
         };
-        let mut restored = Snapshot::decode_paged(continuation.head, pages)?.conversation;
+        let mut restored = Snapshot::decode_paged(continuation.head, pages)?
+            .reopened()
+            .conversation;
         let texts = match referenced {
             true => {
                 let indexed = self.indexed_messages(policy, payloads).await?;
@@ -4226,6 +4236,7 @@ impl State {
     pub(super) fn course(&self, conversation: &Conversation) -> crate::durability::ClaudeCourse {
         crate::durability::ClaudeCourse {
             fallback_latch: conversation.fallback_latch.clone(),
+            main_model: conversation.fallback_latch.model().map(|_| self.model()),
             escalated: conversation.escalated,
             tool_error_streak: conversation.tool_error_streak,
             summary_refused: self.summary_refused.load(Ordering::SeqCst),
